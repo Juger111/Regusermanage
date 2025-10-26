@@ -1,46 +1,59 @@
 import pytest
 import sqlite3
 import os
-from registration.registration import create_db, add_user, authenticate_user, display_users
+from registration import registration
 
-@pytest.fixture(scope="module")
-def setup_database():
-    """Фикстура для настройки базы данных перед тестами и её очистки после."""
-    create_db()
+
+@pytest.fixture(scope="module", autouse=True)
+def setup_db():
+    registration.create_db()
     yield
-    try:
+    if os.path.exists('users.db'):
         os.remove('users.db')
-    except PermissionError:
-        pass
-
-@pytest.fixture
-def connection():
-    """Фикстура для получения соединения с базой данных и его закрытия после теста."""
-    conn = sqlite3.connect('users.db')
-    yield conn
-    conn.close()
 
 
-def test_create_db(setup_database, connection):
-    """Тест создания базы данных и таблицы пользователей."""
-    cursor = connection.cursor()
-    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='users';")
-    table_exists = cursor.fetchone()
-    assert table_exists, "Таблица 'users' должна существовать в базе данных."
+def test_create_db():
+    registration.create_db()
+    with sqlite3.connect('users.db') as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='users'")
+        assert cursor.fetchone() is not None
 
-def test_add_new_user(setup_database, connection):
-    """Тест добавления нового пользователя."""
-    add_user('testuser', 'testuser@example.com', 'password123')
-    cursor = connection.cursor()
-    cursor.execute("SELECT * FROM users WHERE username='testuser';")
-    user = cursor.fetchone()
-    assert user, "Пользователь должен быть добавлен в базу данных."
 
-# Возможные варианты тестов:
-"""
-Тест добавления пользователя с существующим логином.
-Тест успешной аутентификации пользователя.
-Тест аутентификации несуществующего пользователя.
-Тест аутентификации пользователя с неправильным паролем.
-Тест отображения списка пользователей.
-"""
+def test_add_user_success():
+    result = registration.add_user('user1', 'user1@mail.com', 'pass')
+    assert result is True
+
+
+def test_add_user_duplicate():
+    registration.add_user('user1', 'user1@mail.com', 'pass')
+    result = registration.add_user('user1', 'user1@mail.com', 'pass')
+    assert result is False
+
+
+def test_add_user_invalid_input():
+    assert registration.add_user('', '', '') is False
+
+
+def test_authenticate_user_success():
+    registration.add_user('user2', 'user2@mail.com', '123')
+    assert registration.authenticate_user('user2', '123') is True
+
+
+def test_authenticate_user_wrong_password():
+    assert registration.authenticate_user('user2', 'wrong') is False
+
+
+def test_authenticate_user_nonexistent():
+    assert registration.authenticate_user('no_user', '123') is False
+
+
+def test_authenticate_user_empty_input():
+    assert registration.authenticate_user('', '') is False
+
+
+def test_display_users_returns_list():
+    registration.add_user('user3', 'user3@mail.com', 'xyz')
+    users = registration.display_users()
+    assert isinstance(users, list)
+    assert all(len(u) == 2 for u in users)
